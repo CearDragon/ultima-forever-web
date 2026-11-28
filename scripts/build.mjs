@@ -14,6 +14,13 @@ const files = [
   'images',
   'middle',
   'end',
+  'time-of-legends',
+  'staticwebapp.config.json',
+  'zone-viewer/index.html',
+  'zone-viewer/app.js',
+  'zone-viewer/style.css',
+  'zone-viewer/datasets.json',
+  'zone-viewer/data',
 ];
 
 function findDivRange(content, className) {
@@ -142,7 +149,7 @@ function restoreArchivePage(content, file) {
 }
 
 function eraNavigation() {
-  return '<nav class="era-selector" aria-label="Choose a time period"><span class="era-selector__prompt">When are we?</span><ol><li><a href="../index.html">the beginning</a></li><li><span aria-current="page">the middle</span></li><li><a href="../end/index.html">the end</a></li></ol></nav>';
+  return '<nav class="era-selector" aria-label="Choose a time period"><span class="era-selector__prompt">When are we?</span><ol><li><a href="../index.html">the beginning</a></li><li><span aria-current="page">the middle</span></li><li><a href="../end/index.html">the end</a></li><li><a href="../time-of-legends/index.html">The Time of Legends.</a></li></ol></nav>';
 }
 
 await rm(output, { recursive: true, force: true });

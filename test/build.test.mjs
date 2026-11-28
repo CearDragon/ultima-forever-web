@@ -50,7 +50,8 @@ test('build creates a deployable static site with local image assets', async () 
   const entries = await readdir(output);
   assert.deepEqual(entries.sort(), [
     'UltimaPortal_Main.css', 'era-selector.css', 'home-base.css', 'images', 'index.html',
-    'end', 'middle', 'ultima_history.css', 'ultima_history.html',
+    'end', 'middle', 'staticwebapp.config.json', 'time-of-legends', 'ultima_history.css',
+    'ultima_history.html', 'zone-viewer',
   ].sort());
   for (const page of ['index.html', 'ultima_history.html']) {
     const html = await readFile(join(output, page), 'utf8');
@@ -60,6 +61,7 @@ test('build creates a deployable static site with local image assets', async () 
     assert.match(html, /When are we\?/);
     assert.match(html, /href="middle\/index\.html"/);
     assert.match(html, /href="end\/index\.html">the end<\/a>/);
+    assert.match(html, /href="time-of-legends\/index\.html">The Time of Legends\.<\/a>/);
     assert.match(html, /aria-current="page">the beginning/);
     assert.doesNotMatch(html, /<button[^>]*disabled[^>]*>the end<\/button>/);
   }
@@ -72,6 +74,50 @@ test('build creates a deployable static site with local image assets', async () 
   assert.match(beginningStyles, /#Twitter-link\s*,?[^}]*display:\s*none/i);
   assert.match(beginningStyles, /#Twitter-top\s*\{[^}]*flex-direction:\s*column/i);
   assert.match(beginningStyles, /#Twitter-top\s*\{[^}]*flex-direction:\s*row/i);
+
+  const legendsPagePath = join(output, 'time-of-legends', 'index.html');
+  const legendsPage = await readFile(legendsPagePath, 'utf8');
+  assert.match(legendsPage, mobileViewport);
+  assert.match(legendsPage, /<title>The Time of Legends/);
+  assert.match(legendsPage, /aria-current="page">The Time of Legends\./);
+  assert.match(legendsPage, /href="\.\.\/middle\/css\/stylesheet\.css"/);
+  assert.match(legendsPage, /<header id="headerabout">/);
+  assert.match(legendsPage, /class="faq-container"/);
+  assert.match(legendsPage, /A revived window into Britannia/i);
+  assert.match(legendsPage, /Prealpha[\s\S]*iOS[\s\S]*PC/);
+  assert.match(legendsPage, /<a href="\.\.\/zone-viewer\/index\.html">Open Map Explorer<\/a>/);
+  for (const match of legendsPage.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
+    await assertShippedReference(legendsPagePath, match[1]);
+  }
+  const staticConfig = JSON.parse(await readFile(join(output, 'staticwebapp.config.json'), 'utf8'));
+  assert.equal(staticConfig.globalHeaders['X-Content-Type-Options'], 'nosniff');
+  assert.equal(staticConfig.mimeTypes['.webp'], 'image/webp');
+  assert.equal(staticConfig.mimeTypes['.gz'], 'application/octet-stream');
+  assert.ok(staticConfig.routes.some((route) => route.route === '/zone-viewer/data/images/*'));
+
+  const viewerPath = join(output, 'zone-viewer');
+  assert.deepEqual((await readdir(viewerPath)).sort(), ['app.js', 'data', 'datasets.json', 'index.html', 'style.css'].sort());
+  const viewerHtml = await readFile(join(viewerPath, 'index.html'), 'utf8');
+  const viewerDatasets = JSON.parse(await readFile(join(viewerPath, 'datasets.json'), 'utf8'));
+  assert.deepEqual(viewerDatasets.map(({ id, catalog }) => [id, catalog]), [
+    ['prealpha', 'data/catalog.json.gz'],
+    ['ios', 'data/ios/catalog.json.gz'],
+    ['pc', 'data/pc/catalog.json.gz'],
+  ]);
+  for (const match of viewerHtml.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
+    await assertShippedReference(join(viewerPath, 'index.html'), match[1]);
+  }
+  for (const reference of [
+    'data/catalog.json.gz',
+    'data/ios/catalog.json.gz',
+    'data/pc/catalog.json.gz',
+    'data/00449e24d546970176bb1dfe7151aeb3.json.gz',
+    'data/ios/0047ff21ef5799b12c21ee2a08f421a2.json.gz',
+    'data/pc/0047ff21ef5799b12c21ee2a08f421a2.json.gz',
+    'data/images/00076e9198dc41ed1b1e1401040a60a644565a0ba21ea537b5fdf1a156acf62d-q82.webp',
+  ]) {
+    await assertShippedReference(join(viewerPath, 'index.html'), reference);
+  }
   assert.match(beginning, /<div id="Twitter-link"><a href="https:\/\/x\.com\/CearDragon" target="_blank" rel="noopener noreferrer" aria-label="Follow CearDragon on X"><img src="images\/twitter-gnav\.png" alt=""/);
   assert.match(beginning, /<div id="Twitter-top"><a href="https:\/\/x\.com\/CearDragon" target="_blank" rel="noopener noreferrer" aria-label="Follow CearDragon on X"><img src="images\/twitter-top\.png" alt=""/);
   assert.match(beginning, /<a class="discord-link" href="https:\/\/discord\.com\/channels\/179598067379470336\/1559298782099800115"[^>]*aria-label="Join Ultima Forever on Discord"><img src="images\/discord\.svg" alt=""/);
@@ -105,6 +151,7 @@ test('build creates a deployable static site with local image assets', async () 
     assert.match(html, /When are we\?/);
     assert.match(html, /href="\.\.\/index\.html"/);
     assert.match(html, /href="\.\.\/end\/index\.html">the end<\/a>/);
+    assert.match(html, /href="\.\.\/time-of-legends\/index\.html">The Time of Legends\.<\/a>/);
     assert.match(html, /aria-current="page">the middle/);
     assert.doesNotMatch(html, /<button[^>]*disabled[^>]*>the end<\/button>/);
     const languageMenu = html.match(/<details class="lang_menu">\s*<summary>[^<]+<\/summary>([\s\S]*?)<\/details>/);
@@ -164,6 +211,7 @@ test('build creates a deployable static site with local image assets', async () 
   assert.match(faq, /The Gypsy/);
   assert.match(faq, /servers went offline on August 29, 2014/);
   assert.match(faq, /href="\.\.\/end\/index\.html"/);
+  assert.match(faq, /href="\.\.\/time-of-legends\/index\.html">The Time of Legends\.<\/a>/);
   assert.match(faq, /<h3>What did the different keys award\?<\/h3>/);
   assert.match(faq, /<h3>What was the difference between Loadout and Clothing\?<\/h3>/);
   assert.match(faq, /<h3>What connection did the game recommend\?<\/h3>/);
@@ -218,6 +266,7 @@ test('build creates a deployable static site with local image assets', async () 
   assert.match(endPage, /When are we\?/);
   assert.match(endPage, /href="\.\.\/index\.html">the beginning<\/a>/);
   assert.match(endPage, /href="\.\.\/middle\/index\.html">the middle<\/a>/);
+  assert.match(endPage, /href="\.\.\/time-of-legends\/index\.html">The Time of Legends\.<\/a>/);
   assert.match(endPage, /aria-current="page">the end/);
   assert.match(endPage, /As of Aug 29th 2014 \(11:00 AM EDT\)/);
   assert.match(endPage, /we're going to miss you very much/);

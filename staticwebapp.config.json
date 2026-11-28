@@ -1,0 +1,17 @@
+{
+  "routes": [
+    {
+      "route": "/zone-viewer/data/images/*",
+      "headers": {
+        "Cache-Control": "public, max-age=31536000, immutable"
+      }
+    }
+  ],
+  "globalHeaders": {
+    "X-Content-Type-Options": "nosniff"
+  },
+  "mimeTypes": {
+    ".webp": "image/webp",
+    ".gz": "application/octet-stream"
+  }
+}

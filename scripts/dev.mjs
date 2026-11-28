@@ -13,6 +13,7 @@ const rootFiles = new Set([
   'UltimaPortal_Main.css',
   'ultima_history.css',
   'era-selector.css',
+  'staticwebapp.config.json',
 ]);
 
 function build() {
@@ -50,7 +51,7 @@ watch(root, (_event, filename) => {
   if (filename && rootFiles.has(filename.toString())) scheduleBuild();
 });
 
-for (const directory of ['images', 'middle', 'end', 'scripts']) {
+for (const directory of ['images', 'middle', 'end', 'time-of-legends', 'zone-viewer', 'scripts']) {
   const watcher = watch(join(root, directory), { recursive: true }, scheduleBuild);
   watcher.on('error', (error) => console.error(`Unable to watch ${directory}:`, error));
 }
