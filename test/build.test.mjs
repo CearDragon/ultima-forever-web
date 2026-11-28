@@ -98,6 +98,18 @@ test('build creates a deployable static site with local image assets', async () 
   const viewerPath = join(output, 'zone-viewer');
   assert.deepEqual((await readdir(viewerPath)).sort(), ['app.js', 'data', 'datasets.json', 'index.html', 'style.css'].sort());
   const viewerHtml = await readFile(join(viewerPath, 'index.html'), 'utf8');
+  const viewerSourceHtml = await readFile(join(root, 'zone-viewer', 'index.html'), 'utf8');
+  const viewerStyles = await readFile(join(viewerPath, 'style.css'), 'utf8');
+  assert.match(viewerHtml, /href="\.\.\/middle\/css\/stylesheet\.css"/);
+  assert.match(viewerHtml, /src="\.\.\/middle\/images\/header_logo\.png"/);
+  assert.match(viewerHtml, /href="\.\.\/time-of-legends\/index\.html"/);
+  assert.doesNotMatch(viewerSourceHtml, /(?:src|href)="\.\.\/(?:middle|time-of-legends)\//);
+  assert.match(viewerStyles, /--text:\s*#5b5b5b/i);
+  assert.match(viewerStyles, /--panel:\s*#dedede/i);
+  assert.match(viewerStyles, /--line:\s*#8e8e8e/i);
+  assert.match(viewerStyles, /--heading:\s*#3e3e3e/i);
+  assert.match(viewerStyles, /--link:\s*#155fb0/i);
+  assert.match(viewerStyles, /@media\s*\(max-width:\s*700px\)/i);
   const viewerDatasets = JSON.parse(await readFile(join(viewerPath, 'datasets.json'), 'utf8'));
   assert.deepEqual(viewerDatasets.map(({ id, catalog }) => [id, catalog]), [
     ['prealpha', 'data/catalog.json.gz'],
@@ -106,6 +118,9 @@ test('build creates a deployable static site with local image assets', async () 
   ]);
   for (const match of viewerHtml.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
     await assertShippedReference(join(viewerPath, 'index.html'), match[1]);
+  }
+  for (const match of viewerHtml.matchAll(/url\(\s*(?:'([^']+)'|"([^"]+)"|([^\s)]+))\s*\)/gi)) {
+    await assertShippedReference(join(viewerPath, 'index.html'), match[1] ?? match[2] ?? match[3]);
   }
   for (const reference of [
     'data/catalog.json.gz',

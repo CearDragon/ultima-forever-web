@@ -152,11 +152,35 @@ function eraNavigation() {
   return '<nav class="era-selector" aria-label="Choose a time period"><span class="era-selector__prompt">When are we?</span><ol><li><a href="../index.html">the beginning</a></li><li><span aria-current="page">the middle</span></li><li><a href="../end/index.html">the end</a></li><li><a href="../time-of-legends/index.html">The Time of Legends.</a></li></ol></nav>';
 }
 
+function prepareZoneViewer(content) {
+  const brand = '<div class="brand"><span class="sigil">✦</span><div>ULTIMA <span>FOREVER</span><small>ZONE ATLAS</small></div></div>';
+  if (!content.includes(brand) || !content.includes('<link rel="stylesheet" href="style.css">')) {
+    throw new Error('Zone viewer masthead or stylesheet link is missing');
+  }
+
+  return content
+    .replace(
+      '<link rel="stylesheet" href="style.css">',
+      '<link rel="stylesheet" href="../middle/css/stylesheet.css"><link rel="stylesheet" href="style.css">',
+    )
+    .replace(brand, '<a class="brand" href="../time-of-legends/index.html"><img class="brand-logo" src="../middle/images/header_logo.png" alt="Ultima Forever"><small>ZONE ATLAS</small></a>')
+    .replace(
+      '<label class="version-picker"',
+      '<a class="site-return" href="../time-of-legends/index.html">The Time of Legends</a><label class="version-picker"',
+    )
+    .replace(
+      '</head>',
+      '<style>body{background-image:url("../middle/images/content_bg.jpg")}header{background-image:url("../middle/images/header_bg.jpg");background-position:center top;background-repeat:repeat-x}</style></head>',
+    );
+}
+
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 for (const file of files) {
   await cp(join(root, file), join(output, file), { recursive: true });
 }
+const viewerIndex = join(output, 'zone-viewer', 'index.html');
+await writeFile(viewerIndex, prepareZoneViewer(await readFile(viewerIndex, 'utf8')));
 await cp(join(root, 'images', 'discord.svg'), join(output, 'middle', 'images', 'discord.svg'));
 await cp(join(root, 'images', 'x.svg'), join(output, 'middle', 'images', 'x.svg'));
 for (const file of await readdir(join(output, 'middle'))) {
