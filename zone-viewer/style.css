@@ -27,7 +27,6 @@ header {
 }
 
 .brand,
-.header-note,
 .zone-heading h1,
 .section-heading,
 dialog h2 {
@@ -64,15 +63,6 @@ dialog h2 {
 
 .site-return:hover {
 	color: #fff;
-}
-
-.header-note {
-	color: #fff;
-}
-
-.header-note span {
-	color: #c3c3c3;
-	font-family: Arial, sans-serif;
 }
 
 button {
@@ -220,10 +210,6 @@ dialog a {
 		max-width: 148px;
 	}
 
-	.header-note {
-		display: none;
-	}
-
 	.site-return {
 		font-size: 12px;
 		margin-left: auto;
@@ -288,5 +274,38 @@ dialog a {
 
 	.objects {
 		max-height: 36vh;
+	}
+}
+
+.version-picker {
+	margin-left: auto;
+}
+
+.zone-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+#sourceDownload:empty {
+	display: none;
+}
+
+.zone-count {
+	justify-content: flex-end;
+}
+
+#detail:empty {
+	display: none;
+}
+
+#detail:empty + .divider {
+	display: none;
+}
+
+@media (max-width: 700px) {
+	.zone-actions {
+		flex-wrap: wrap;
+		justify-content: flex-end;
 	}
 }

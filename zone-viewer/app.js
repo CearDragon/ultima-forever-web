@@ -28,7 +28,28 @@ if(selected){const t=selected.item,[x,y]=screen(t.x*64,t.y*64);ctx.strokeStyle='
 $('zoomLevel').textContent=Math.round(scale*100)+'%';const complete=[...needed].filter(k=>cache.has(k)||failed.has(k)).length;$('loadState').textContent=complete<needed.size?`Loading artwork ${complete} / ${needed.size}`:failed.size?'Some artwork unavailable':dataset==='ios'&&$('referenceArt').checked?'Reference artwork ready':dataset!=='prealpha'?datasetLabel()+' artwork ready':'Artwork ready';pump();}
 function renderZones(){const q=$('search').value.trim().toLowerCase(),list=catalog.zones.filter(z=>(category==='All'||z.category===category)&&z.name.toLowerCase().includes(q));$('zoneCount').textContent=list.length;const groups=['World','Towns','Dungeons & adventures','Development'];$('zoneList').innerHTML=groups.map(g=>{const rows=list.filter(z=>z.category===g);return rows.length?`<div class="group-title">${esc(g)} · ${rows.length}</div>`+rows.map(z=>`<button class="zone-button ${zone?.id===z.id?'active':''}" data-id="${z.id}"><strong>${esc(z.title)}</strong><small>${z.tiles.toLocaleString()} tiles · ${z.objects.toLocaleString()} objects${z.unresolved?' · incomplete':''}</small></button>`).join(''):'';}).join('')||'<p class="empty">No matching zones.</p>';}
 function renderObjects(){if(!zone)return;const q=$('objectSearch').value.toLowerCase(),items=zone.entities.map((o,i)=>({...o,index:i})).filter(o=>(o.label+' '+o.name+' '+o.instance+' '+(o.poiName||'')).toLowerCase().includes(q));$('objectCount').textContent=items.length;$('objects').innerHTML=items.slice(0,300).map(o=>`<button class="object-button" data-index="${o.index}">${esc(objectTitle(o))}<small>${o.kind} · ${o.x}, ${o.y}</small></button>`).join('')+(items.length>300?'<p class="empty">Showing 300. Search to narrow the list.</p>':'')||'<p class="empty">No matching objects.</p>';}
-async function openZone(id){const token=++loadToken;$('error').hidden=true;$('loadState').textContent='Reading zone…';try{const data=await fetchData((dataset==='prealpha'?'data/':'data/'+dataset+'/')+id+'.json.gz');if(token!==loadToken)return;zone=data;for(const image of cache.values())image.close();cache.clear();failed.clear();queue=[];pending.clear();selected=null;$('title').textContent=zone.title;$('breadcrumb').textContent=datasetLabel().toUpperCase()+' / '+zone.category.toUpperCase();$('subtitle').textContent=zone.name;$('mapStats').textContent=`${zone.tiles.toLocaleString()} tiles · ${zone.objects.toLocaleString()} objects · ${zone.regions} regions`;$('objectSearch').value='';$('detail').innerHTML='<h2>A world to uncover</h2><p>Select a tile or object to inspect its original asset and coordinates.</p>';$('sourceInfo').innerHTML=`<p><b>${esc(zone.original)}</b></p><p>${zone.bytes.toLocaleString()} source bytes · ${zone.rawCells.toLocaleString()} serialized tile cells</p><p>${zone.unresolved?`<span class="warning">${zone.unresolved.toLocaleString()} tile references could not be resolved.</span>`:'All tile references resolved.'}</p><p>Terrain is reconstructed from original tile references. Entity models, animation and lighting are not rendered. Scenery uses stored appearance/state selections and original PNGs when available. Layer order is a 2D approximation.</p>${sourceButton(zone.source,"Download original zone record")}`;history.replaceState(null,'','#'+dataset+'/'+id);renderZones();renderObjects();updateProvenance();fit();}catch(e){if(token!==loadToken)return;$('error').hidden=false;$('error').textContent=e.message;}}
+async function openZone(id){
+const token=++loadToken;
+$('error').hidden=true;
+$('loadState').textContent='Reading zone…';
+$('detail').innerHTML='';
+$('sourceDownload').innerHTML='';
+selected=null;
+try{
+const data=await fetchData((dataset==='prealpha'?'data/':'data/'+dataset+'/')+id+'.json.gz');
+if(token!==loadToken)return;
+zone=data;
+for(const image of cache.values())image.close();
+cache.clear();failed.clear();queue=[];pending.clear();
+$('title').textContent=zone.title;
+$('breadcrumb').textContent=datasetLabel().toUpperCase()+' / '+zone.category.toUpperCase();
+$('subtitle').textContent=zone.name;
+$('mapStats').textContent=`${zone.tiles.toLocaleString()} tiles · ${zone.objects.toLocaleString()} objects · ${zone.regions} regions`;
+$('objectSearch').value='';
+$('sourceDownload').innerHTML=sourceButton(zone.source,'Download original zone record');
+history.replaceState(null,'','#'+dataset+'/'+id);
+renderZones();renderObjects();updateProvenance();fit();
+}catch(e){if(token!==loadToken)return;$('error').hidden=false;$('error').textContent=e.message;}}
 function select(item,type,pan=false){selected={item,type};if(pan){camera.x=item.x*64;camera.y=item.y*64;camera.scale=Math.max(camera.scale,.65);}const a=catalog.assets[shownImage(item)];const candidates=item.targets?.length?catalog.zones.filter(z=>item.targets.includes(z.id)):[];const title=item.label||item.poiName||item.instance||item.name;let html=`<h2>${esc(title)}</h2><p>${type==='Tile'?'Terrain tile':esc(item.kind)} · ${item.x}, ${item.y}</p>`;if(a)html+=`<a href="${sourceURL(a.file,a.dataset||dataset)}" target="_blank"><img src="${sourceURL(a.file,a.dataset||dataset)}" alt="${esc(a.original)}"></a>`;html+=`<dl><dt>Record</dt><dd>${esc(item.name)}</dd>${item.imagePath?`<dt>Texture referenced by this version</dt><dd>${esc(item.imagePath)}</dd>`:''}${a?`<dt>${a.dataset==='pc'?'Original PC texture':a.dataset==='ios'?'Decoded iOS texture':dataset==='ios'?'Reference artwork (prealpha)':'Texture'}</dt><dd>${esc(a.original)}</dd>${a.dataset==='ios'||a.dataset==='pc'?`<dt>Source format</dt><dd>${esc(a.format)} · ${a.blocks?`${a.blocks} verified blocks`:esc(a.archive||'original base.myp resource')}</dd><dt>Artwork provenance</dt><dd>${esc(a.provenance)}</dd>`:''}`:''}${a?.deliveryFormat?`<dt>Display copy</dt><dd>Full-resolution WebP · ${a.deliveryQuality==='lossless'?'lossless':'quality '+a.deliveryQuality}</dd>`:''}${item.heightImage>=0?`<dt>Height mask</dt><dd><a target="_blank" href="${sourceURL(catalog.assets[item.heightImage].file,catalog.assets[item.heightImage].dataset||dataset)}">Open height mask</a></dd>`:''}${item.kind==='Scenery'?`<dt>Appearance / state</dt><dd>${item.appearanceIndex??0} / ${item.state??0}</dd><dt>Scenery artwork</dt><dd>${a?esc(a.provenance||'Original extracted artwork'):esc(item.sceneryStatus||'Unavailable')}</dd>`:''}${item.instance?`<dt>Instance</dt><dd>${esc(item.instance)}</dd>`:''}${item.offset!==undefined?`<dt>Byte offset in zone</dt><dd>${item.offset}</dd>`:''}</dl>${sourceButton(item.source,"Download source record")}`;if(candidates.length)html+='<p>Referenced zones</p>'+candidates.map(z=>`<button data-zone="${z.id}">${esc(z.title)}</button>`).join('');if(item.label){const q=item.label.replace(/^Town of /i,'');const matches=catalog.zones.filter(z=>z.category!=='Development'&&z.id!==zone.id&&z.title.toLowerCase().includes(q.toLowerCase()));if(matches.length)html+='<p>Matching zone names</p>'+matches.slice(0,5).map(z=>`<button data-zone="${z.id}">${esc(z.title)}</button>`).join('');}$('detail').innerHTML=html;invalidate();}
 canvas.addEventListener('pointerdown',e=>{canvas.focus();canvas.setPointerCapture(e.pointerId);drag={x:e.offsetX,y:e.offsetY,cx:camera.x,cy:camera.y,moved:false};});
 canvas.addEventListener('pointermove',e=>{const [x,y]=world(e.offsetX,e.offsetY);$('coordinates').textContent=`X ${Math.floor(x/64)} · Y ${Math.floor(y/64)}`;if(drag){const dx=e.offsetX-drag.x,dy=e.offsetY-drag.y;if(Math.hypot(dx,dy)>4)drag.moved=true;camera.x=drag.cx-dx/camera.scale;camera.y=drag.cy-dy/camera.scale;invalidate();}});
@@ -50,12 +71,29 @@ $('sceneryStatus').textContent=zone?(dataset!=='prealpha'?`${zone.scenerySprites
 const ios=dataset==='ios',pc=dataset==='pc',reference=ios&&$('referenceArt').checked;
 $('referenceControl').hidden=!ios;$('datasetNotice').hidden=dataset==='prealpha';
 $('datasetNotice').textContent=pc?'Original PC artwork • PC game.myp with local delta.myp overrides; PNGs from the PC archives.':reference?'iOS zone data • Prealpha reference artwork. Images are matched by resource path; they are not verified iOS textures.':'Original iOS artwork • Terrain from ios.myp; scenery PNGs from the recovered iOS base.myp.';
-$('modeTag').textContent=pc?'ORIGINAL PC ARTWORK':ios?(reference?'iOS LAYOUT · PREALPHA ART':'ORIGINAL iOS ARTWORK'):'ORIGINAL TERRAIN';
-$('artCaption').textContent=pc?'Original PC terrain + scenery':ios?(reference?'Prealpha reference artwork':'Original iOS terrain + scenery'):'Original artwork · 2D reconstruction';
-$('sourceLabel').textContent=pc?'PC · game + delta + win + base':ios?'iOS game.myp + ios.myp + base.myp':'u4e-prealpha · read-only source';
 }
 $('referenceArt').onchange=()=>{updateProvenance();if(selected)select(selected.item,selected.type);invalidate();};
-async function switchDataset(next,requestedId){const token=++datasetToken,previous=zone;loadToken++;zone=null;selected=null;queue=[];pending.clear();for(const image of cache.values())image.close();cache.clear();failed.clear();dataset=next;$('version').value=next;$('version').disabled=true;$('error').hidden=true;$('title').textContent='Loading '+datasetLabel()+'…';$('referenceArt').checked=false;updateProvenance();invalidate();try{const config=datasets.find(d=>d.id===next);if(!config?.available)throw Error('This version has not been indexed. Run its build script.');const data=await fetchData(config.catalog);if(token!==datasetToken)return;catalog=data;category='All';$('search').value='';for(const b of $('filters').children)b.classList.toggle('active',b.dataset.category==='All');const match=catalog.zones.find(z=>z.id===(requestedId||previous?.id))||catalog.zones.find(z=>z.name===previous?.name)||catalog.zones.find(z=>z.category==='World')||catalog.zones[0];renderZones();if(!match)throw Error('No zones in this version');await openZone(match.id);}catch(e){if(token===datasetToken){$('error').hidden=false;$('error').textContent=e.message;}}finally{if(token===datasetToken)$('version').disabled=false;}}
+async function switchDataset(next,requestedId){
+const token=++datasetToken,previous=zone;
+loadToken++;zone=null;selected=null;queue=[];pending.clear();
+for(const image of cache.values())image.close();
+cache.clear();failed.clear();
+$('detail').innerHTML='';$('sourceDownload').innerHTML='';
+dataset=next;$('version').value=next;$('version').disabled=true;$('error').hidden=true;$('title').textContent='Loading '+datasetLabel()+'…';$('referenceArt').checked=false;
+updateProvenance();invalidate();
+try{
+const config=datasets.find(d=>d.id===next);
+if(!config?.available)throw Error('This version has not been indexed. Run its build script.');
+const data=await fetchData(config.catalog);
+if(token!==datasetToken)return;
+catalog=data;category='All';$('search').value='';
+for(const b of $('filters').children)b.classList.toggle('active',b.dataset.category==='All');
+const match=catalog.zones.find(z=>z.id===(requestedId||previous?.id))||catalog.zones.find(z=>z.name===previous?.name)||catalog.zones.find(z=>z.category==='World')||catalog.zones[0];
+renderZones();
+if(!match)throw Error('No zones in this version');
+await openZone(match.id);
+}catch(e){if(token===datasetToken){$('error').hidden=false;$('error').textContent=e.message;}}
+finally{if(token===datasetToken)$('version').disabled=false;}}
 $('version').onchange=()=>switchDataset($('version').value);
 (async()=>{try{const response=await fetch('datasets.json');if(!response.ok)throw Error('Restart the local viewer server to load version support.');datasets=await response.json();resize();const parts=location.hash.slice(1).split('/'),version=parts.length>1&&datasets.some(d=>d.id===parts[0])?parts[0]:'prealpha',id=parts.at(-1);await switchDataset(version,id);}catch(e){$('error').hidden=false;$('error').textContent=e.message;$('title').textContent='Could not open the atlas';}})();
 
