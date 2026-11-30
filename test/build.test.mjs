@@ -1,13 +1,19 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize } from 'node:path';
+import { promisify } from 'node:util';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = join(root, 'dist');
 const mobileViewport = /<meta name="viewport" content="width=device-width, initial-scale=1">/i;
+const execFileAsync = promisify(execFile);
+
+async function buildSite() {
+  await execFileAsync(process.execPath, ['scripts/build.mjs'], { cwd: root });
+}
 
 async function assertShippedImage(reference) {
   assert.match(reference, /^images\/[^?#]+$/, `Expected a local image path, got ${reference}`);
@@ -46,13 +52,32 @@ function imageReferences(content) {
 }
 
 test('build creates a deployable static site with local image assets', async () => {
-  execFileSync(process.execPath, ['scripts/build.mjs'], { cwd: root });
+  await Promise.all([buildSite(), buildSite()]);
+  await assert.rejects(stat(join(root, '.build.lock')), { code: 'ENOENT' });
   const entries = await readdir(output);
   assert.deepEqual(entries.sort(), [
     'UltimaPortal_Main.css', 'era-selector.css', 'home-base.css', 'images', 'index.html',
     'end', 'middle', 'staticwebapp.config.json', 'time-of-legends', 'ultima_history.css',
     'ultima_history.html', 'zone-viewer',
   ].sort());
+  for (const [page, expectedIcon] of [
+    ['index.html', 'middle/images/favicon.ico'],
+    ['ultima_history.html', 'middle/images/favicon.ico'],
+    ...[
+      'about-de.html', 'about-fr.html', 'about-jp.html', 'about-ko.html', 'about-ru.html', 'about.html',
+      'faq.html', 'index-de.html', 'index-fr.html', 'index-jp.html', 'index-ko.html', 'index-ru.html', 'index.html',
+    ].map((file) => [`middle/${file}`, 'images/favicon.ico']),
+    ['end/index.html', '../middle/images/favicon.ico'],
+    ['time-of-legends/index.html', '../middle/images/favicon.ico'],
+    ['zone-viewer/index.html', '../middle/images/favicon.ico'],
+  ]) {
+    const pagePath = join(output, page);
+    const html = await readFile(pagePath, 'utf8');
+    const faviconLinks = [...html.matchAll(/<link\b(?=[^>]*\brel=["']icon["'])[^>]*>/gi)];
+    assert.equal(faviconLinks.length, 1, `Expected one favicon link on ${page}`);
+    assert.match(faviconLinks[0][0], new RegExp(`\\bhref=["']${expectedIcon.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']`), `Incorrect favicon on ${page}`);
+    await assertShippedReference(pagePath, expectedIcon);
+  }
   for (const page of ['index.html', 'ultima_history.html']) {
     const html = await readFile(join(output, page), 'utf8');
     assert.match(html, /<!DOCTYPE html>/i);
@@ -86,6 +111,7 @@ test('build creates a deployable static site with local image assets', async () 
   assert.match(legendsPage, /A revived window into Britannia/i);
   assert.match(legendsPage, /Prealpha[\s\S]*iOS[\s\S]*PC/);
   assert.match(legendsPage, /<a href="\.\.\/zone-viewer\/index\.html">Open Map Explorer<\/a>/);
+  assert.match(legendsPage, /<h2>Download Ultima Forever<\/h2>\s*<p><a href="https:\/\/thezogcabal\.com\/ultimaforever\/downloads\/UltimaForever\.7z">Download UltimaForever\.7z<\/a><\/p>/);
   for (const match of legendsPage.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
     await assertShippedReference(legendsPagePath, match[1]);
   }
@@ -103,7 +129,7 @@ test('build creates a deployable static site with local image assets', async () 
   assert.match(viewerHtml, /href="\.\.\/middle\/css\/stylesheet\.css"/);
   assert.match(viewerHtml, /src="\.\.\/middle\/images\/header_logo\.png"/);
   assert.match(viewerHtml, /href="\.\.\/time-of-legends\/index\.html"/);
-  assert.doesNotMatch(viewerSourceHtml, /(?:src|href)="\.\.\/(?:middle|time-of-legends)\//);
+  assert.doesNotMatch(viewerSourceHtml.replace('<link rel="icon" href="../middle/images/favicon.ico">', ''), /(?:src|href)="\.\.\/(?:middle|time-of-legends)\//);
   assert.match(viewerStyles, /--text:\s*#5b5b5b/i);
   assert.match(viewerStyles, /--panel:\s*#dedede/i);
   assert.match(viewerStyles, /--line:\s*#8e8e8e/i);
@@ -155,6 +181,8 @@ test('build creates a deployable static site with local image assets', async () 
   const eraStyles = await readFile(join(output, 'era-selector.css'), 'utf8');
   assert.match(eraStyles, /\.era-selector__prompt\s*\{[^}]*flex-basis:\s*100%/i);
 
+  const middleStyles = await readFile(join(output, 'middle', 'css', 'stylesheet.css'), 'utf8');
+  assert.match(middleStyles, /#contentbody \.timeline-slot > \.social-screenshot\s*\{[^}]*height:\s*100%[^}]*object-fit:\s*contain[^}]*width:\s*100%/i);
   const middleFiles = await readdir(join(output, 'middle'));
   assert.deepEqual(middleFiles.filter((file) => file.endsWith('.html')).sort(), [
     'about-de.html', 'about-fr.html', 'about-jp.html', 'about-ko.html', 'about-ru.html', 'about.html',
@@ -172,6 +200,13 @@ test('build creates a deployable static site with local image assets', async () 
     const languageMenu = html.match(/<details class="lang_menu">\s*<summary>[^<]+<\/summary>([\s\S]*?)<\/details>/);
     assert.ok(languageMenu, `Missing language disclosure on ${page}`);
     assert.equal([...languageMenu[1].matchAll(/\bhreflang=/g)].length, 6);
+    const pageType = page.startsWith('about') ? 'about' : 'index';
+    const englishLink = languageMenu[1].match(/<a href="([^"]+)"[^>]*>English<\/a>/);
+    assert.ok(englishLink, `Missing English language link on ${page}`);
+    assert.equal(englishLink[1], `${pageType}.html`, `Incorrect English destination on ${page}`);
+    for (const languageSuffix of ['', '-de', '-fr', '-jp', '-ko', '-ru']) {
+      assert.ok(languageMenu[1].includes(`href="${pageType}${languageSuffix}.html"`), `Missing ${pageType}${languageSuffix}.html language link on ${page}`);
+    }
     const headerSocial = html.match(/<div class="social">[\s\S]*?<ul>([\s\S]*?)<\/ul>/);
     assert.ok(headerSocial, `Missing header social links on ${page}`);
     assert.equal([...headerSocial[1].matchAll(/<li\b/g)].length, 6, `Expected six header social icons on ${page}`);
@@ -184,7 +219,8 @@ test('build creates a deployable static site with local image assets', async () 
     assert.match(html, /<li class="discord-link"><a href="https:\/\/discord\.com\/channels\/179598067379470336\/1559298782099800115"[^>]*aria-label="Join Ultima Forever on Discord"><img src="images\/discord\.svg" alt="" width="55" height="55" \/><\/a><\/li>/);
     assert.match(html, /<li class="x-link"><a href="https:\/\/x\.com\/CearDragon" target="_blank" rel="noopener noreferrer" aria-label="Follow CearDragon on X"><img src="images\/x\.svg" alt="" width="55" height="55" \/><\/a><\/li>/);
     assert.match(html, /images\/appbadges\/app_[^"']+\.png/);
-    assert.match(html, /https:\/\/apps\.apple\.com\/us\/app\/ultima-forever-quest-for-the-avatar\/id591550134/);
+    assert.match(html, /href="https:\/\/thezogcabal\.com\/ultimaforever\/downloads\/UltimaForever\.7z"/);
+    assert.doesNotMatch(html, /apps\.apple\.com\/us\/app\/ultima-forever-quest-for-the-avatar/i);
     const youtubeSocialLinks = [...html.matchAll(/<a href="([^"]+)"[^>]*>\s*<img[^>]*icon_social_youtube_(?:large|small)\.png/gi)];
     assert.ok(youtubeSocialLinks.length > 0);
     assert.ok(youtubeSocialLinks.every(([, href]) => href === 'https://www.youtube.com/playlist?list=PLEhw1ePxp4uM'));
@@ -198,13 +234,11 @@ test('build creates a deployable static site with local image assets', async () 
       assert.ok(communitySocial, `Missing Community social links on ${page}`);
       assert.equal([...communitySocial[1].matchAll(/<a\b/g)].length, 6, `Expected six Community social icons on ${page}`);
       assert.match(html, /jMfBczn7pH8/);
-      assert.match(html, /<div class="header">Twitter<\/div>[\s\S]*?<div class="timeline-slot">\s*<a class="twitter-timeline" data-width="280" data-height="360" href="https:\/\/x\.com\/UltimaForever\?ref_src=twsrc%5Etfw">Posts by UltimaForever<\/a>\s*<\/div>/);
-      assert.match(html, /<div class="header">X<\/div>/);
+      assert.match(html, /<div class="header social-panel-header"><span>Twitter<\/span><a class="follow-badge" href="https:\/\/twitter\.com\/UltimaForever" target="_blank" rel="noopener noreferrer" aria-label="Follow @UltimaForever"><img src="images\/x\.svg" alt="" width="18" height="18" \/><span>Follow @UltimaForever<\/span><\/a><\/div>[\s\S]*?<div class="timeline-slot">\s*<img class="social-screenshot" src="images\/ultima-forever-twitter\.png" alt="Screenshot of the Ultima Forever Twitter profile and posts" \/>\s*<\/div>/);
+      assert.match(html, /<div class="header social-panel-header"><span>X<\/span><a class="follow-badge" href="https:\/\/x\.com\/CearDragon" target="_blank" rel="noopener noreferrer" aria-label="Follow @CearDragon"><img src="images\/x\.svg" alt="" width="18" height="18" \/><span>Follow @CearDragon<\/span><\/a><\/div>\s*<div class="timeline-slot">\s*<img class="social-screenshot" src="images\/ceardragon-x\.png" alt="Screenshot of CearDragon X posts" \/>\s*<\/div>/);
       assert.match(html, /<div class="socialicons">[\s\S]*?<a class="discord-link" href="https:\/\/discord\.com\/channels\/179598067379470336\/1559298782099800115"[^>]*aria-label="Join Ultima Forever on Discord"><img src="images\/discord\.svg" alt="" width="55" height="55" \/><\/a>/);
       assert.match(html, /<a class="x-link" href="https:\/\/x\.com\/CearDragon" target="_blank" rel="noopener noreferrer" aria-label="Follow CearDragon on X"><img src="images\/x\.svg" alt="" width="55" height="55" \/><\/a>/);
-      assert.match(html, /<div class="timeline-slot">\s*<a class="twitter-timeline" data-width="280" data-height="360" href="https:\/\/x\.com\/CearDragon\?ref_src=twsrc%5Etfw">Posts by CearDragon<\/a>\s*<\/div>/);
-      assert.match(html, /<script async src="https:\/\/platform\.x\.com\/widgets\.js" charset="utf-8"><\/script>/);
-      assert.equal([...html.matchAll(/platform\.x\.com\/widgets\.js/g)].length, 1);
+      assert.doesNotMatch(html, /twitter-timeline|platform\.x\.com\/widgets\.js/);
       assert.doesNotMatch(html, /syndication\.twitter\.com|<iframe[^>]+community-feed__frame|<div class="header">Facebook<\/div>|class="fb-like-box"|facebook\.com\/plugins\/page\.php/i);
       assert.match(html, /slider-control--previous/);
       assert.match(html, /slider-control--next/);
@@ -246,8 +280,7 @@ test('build creates a deployable static site with local image assets', async () 
     const content = await readFile(join(output, 'middle', file), 'utf8');
     if (file === 'css/stylesheet.css') {
       assert.match(content, /#contentbody \.timeline-slot\s*\{[^}]*height:\s*360px[^}]*max-width:\s*280px[^}]*overflow:\s*hidden[^}]*width:\s*100%/i);
-      assert.match(content, /#contentbody \.timeline-slot > \.twitter-timeline-rendered\s*\{[^}]*height:\s*360px\s*!important[^}]*max-width:\s*100%[^}]*width:\s*100%\s*!important/i);
-      assert.match(content, /#contentbody \.timeline-slot iframe\[title="Twitter Timeline"\]\s*\{[^}]*height:\s*360px\s*!important[^}]*max-width:\s*100%[^}]*position:\s*relative\s*!important[^}]*width:\s*100%\s*!important/i);
+      assert.match(content, /#contentbody \.timeline-slot > \.social-screenshot\s*\{[^}]*display:\s*block[^}]*height:\s*100%[^}]*object-fit:\s*contain[^}]*width:\s*100%/i);
       assert.match(content, /@media\s*\(max-width:\s*1010px\)[\s\S]*?\.abouttext1-de[\s\S]*?width:\s*100%/i);
       assert.match(content, /#contentbody \.aboutbox,[\s\S]*?#contentbody \.aboutbox-de\s*\{[^}]*height:\s*auto/i);
       assert.match(content, /\.charboximg,[\s\S]*?\.virtueboximg\s*\{[^}]*float:\s*none[^}]*width:\s*100%/i);
