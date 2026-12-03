@@ -10,6 +10,9 @@
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff"
   },
+  "platform": {
+    "apiRuntime": "node:20"
+  },
   "mimeTypes": {
     ".webp": "image/webp",
     ".gz": "application/octet-stream"
